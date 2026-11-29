@@ -91,8 +91,14 @@ export async function POST(request: NextRequest) {
       .select("id,tenant_id,connector_id,name,environment,status,config,secret_reference,created_at,updated_at,last_test_status")
       .single();
     if (error) {
+      if (error.code === "23505") {
+        return NextResponse.json(
+          { error: "A connection with this name already exists. Choose a globally unique name." },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
-        { error: "Connection creation failed. Verify migration 0002 was applied." },
+        { error: "Connection creation failed." },
         { status: 500 }
       );
     }
