@@ -8,6 +8,8 @@ import { createSupabaseBrowserClient, isSupabaseBrowserConfigured } from "@/lib/
 type Tenant = { id: string; name: string };
 type Job = {
   id: string;
+  tenantName: string;
+  requestedByName: string;
   connectionId: string;
   connectionName: string;
   connectorId: string | null;
@@ -196,7 +198,7 @@ export default function JobsPage() {
         <table className="data-table job-table">
           <thead><tr><th>Job / connection</th><th>Status</th><th>Attempts</th><th>Submitted</th><th>Started</th><th>Duration</th><th>Completed</th></tr></thead>
           <tbody>{jobs.map((job) => <tr key={job.id}>
-            <td><strong>{job.jobType.replaceAll("_", " ")}</strong><small className="job-connection">{job.connectionName} · {job.connectorId ?? "connector"}</small><small className="job-id">{job.id}</small></td>
+            <td><strong>{job.jobType.replaceAll("_", " ")}</strong><small className="job-connection">{job.connectionName} · {job.connectorId ?? "connector"}</small><small className="job-id">{job.tenantName || job.requestedByName || "Workspace"}</small></td>
             <td><span className={"job-status job-status-" + job.status}>{statusIcon(job.status)}{job.status}</span></td>
             <td>{job.attemptCount} / {job.maxAttempts}</td>
             <td>{formatDate(job.createdAt)}</td>
