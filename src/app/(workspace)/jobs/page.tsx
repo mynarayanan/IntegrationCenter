@@ -214,7 +214,7 @@ export default function JobsPage() {
       <section className="job-detail-grid">
         {jobs.filter((job) => job.errorMessage || (job.resultSummary && Object.keys(job.resultSummary).length > 0)).map((job) =>
           <article className="panel job-detail-card" key={job.id}>
-            <div className="job-detail-heading"><div><span className={"job-status job-status-" + job.status}>{statusIcon(job.status)}{job.status}</span><strong>{job.connectionName}</strong></div><small>{job.id}</small></div>
+            <div className="job-detail-heading"><div><span className={"job-status job-status-" + job.status}>{statusIcon(job.status)}{job.status}</span><strong>{job.connectionName}</strong></div><small>{job.tenantName || job.requestedByName || "Workspace"}</small></div>
             {job.errorMessage && <div className="job-error-detail"><strong>Execution error</strong><p>{job.errorMessage}</p></div>}
             {job.resultSummary && Object.keys(job.resultSummary).length > 0 && <div className="job-result-detail"><strong>Result summary</strong><pre>{JSON.stringify(job.resultSummary, null, 2)}</pre></div>}
             {job.status === "running" && <p className="muted job-worker-meta">Worker: {job.lockedBy || "Assigned"} · Last heartbeat: {formatDate(job.heartbeatAt)}</p>}
