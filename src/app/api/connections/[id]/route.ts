@@ -96,6 +96,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .select("id,name,status,config,secret_reference,updated_at")
       .single();
     if (error) {
+      if (error.code === "23505") {
+        return NextResponse.json(
+          { error: "A connection with this name already exists. Choose a globally unique name." },
+          { status: 409 }
+        );
+      }
       return NextResponse.json({ error: "Update failed." }, { status: 500 });
     }
     return NextResponse.json({ connection: data });
