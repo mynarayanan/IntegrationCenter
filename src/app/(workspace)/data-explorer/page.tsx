@@ -104,14 +104,18 @@ export default function DataExplorerPage() {
     return () => { active = false; };
   }, [loadObjects]);
 
-  const filtered = useMemo(() => objects.filter((item) =>
-    (source === "All sources" || (item.connectorId ?? "").toLowerCase().includes(source.toLowerCase()) ||
-      item.connectionName.toLowerCase().includes(source.toLowerCase())) &&
-    (item.objectName.toLowerCase().includes(search.toLowerCase()) ||
-      (item.qualifiedName ?? "").toLowerCase().includes(search.toLowerCase()) ||
-      item.connectionName.toLowerCase().includes(search.toLowerCase()) ||
-      item.fpnaTags.join(" ").toLowerCase().includes(search.toLowerCase()))
-  ), [objects, search, source]);
+  const sourceFiltered = useMemo(() => objects.filter((item) =>
+    source === "All sources" ||
+    (item.connectorId ?? "").toLowerCase().includes(source.toLowerCase()) ||
+    item.connectionName.toLowerCase().includes(source.toLowerCase())
+  ), [objects, source]);
+
+  const filtered = useMemo(() => sourceFiltered.filter((item) =>
+    item.objectName.toLowerCase().includes(search.toLowerCase()) ||
+    (item.qualifiedName ?? "").toLowerCase().includes(search.toLowerCase()) ||
+    item.connectionName.toLowerCase().includes(search.toLowerCase()) ||
+    item.fpnaTags.join(" ").toLowerCase().includes(search.toLowerCase())
+  ), [sourceFiltered, search]);
 
   async function handleFile(file?: File) {
     setError(""); setProfile(null); setFileName("");
@@ -145,7 +149,7 @@ export default function DataExplorerPage() {
 
     <section className="discovery-live-summary">
       <div><span className="eyebrow">LIVE DISCOVERY RESULTS</span><strong>{tenants.find((tenant) => tenant.id === tenantId)?.name ?? "Workspace"}</strong></div>
-      <span>{loadingObjects ? "Loading…" : filtered.length + " of " + objects.length + " discovered objects"}</span>
+      <span>{loadingObjects ? "Loading…" : filtered.length + " of " + sourceFiltered.length + " discovered objects"}</span>
     </section>
 
     <section className="discovery-grid">
