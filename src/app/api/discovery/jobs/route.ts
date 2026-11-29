@@ -18,6 +18,81 @@ function logSupabaseError(event: string, error: {
   });
 }
 
+
+export async function GET(request: NextRequest) {
+  const tenantId = request.nextUrl.searchParams.get("tenantId");
+  if (!tenantId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
+    return NextResponse.json({ error: "A valid tenantId is required." }, { status: 400 });
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      if (authError) logSupabaseError("discovery_jobs_authentication_failed", authError);
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
+    const { data: hasRole, error: roleError } = await supabase.rpc("has_tenant_role", {
+      target_tenant: tenantId,
+      allowed_roles: ["owner", "admin", "designer", "operator", "viewer"]
+    });
+    if (roleError) {
+      logSupabaseError("discovery_jobs_authorization_check_failed", roleError);
+      return NextResponse.json({ error: "Could not verify tenant permissions." }, { status: 500 });
+    }
+    if (hasRole !== true) {
+      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    }
+
+    const { data, error } = await supabase
+      .from("discovery_jobs")
+      .select("id,tenant_id,connector_instance_id,job_type,status,request,result_summary,error_message,created_at,started_at,completed_at,attempt_count,max_attempts,available_at,locked_at,locked_by,heartbeat_at,connector_instances(name,connector_id)")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) {
+      logSupabaseError("discovery_jobs_read_failed", error);
+      return NextResponse.json({ error: "Could not load execution history." }, { status: 500 });
+    }
+
+    const jobs = (data ?? []).map((job) => {
+      const connection = Array.isArray(job.connector_instances)
+        ? job.connector_instances[0]
+        : job.connector_instances;
+      return {
+        id: job.id,
+        tenantId: job.tenant_id,
+        connectionId: job.connector_instance_id,
+        connectionName: connection?.name ?? "Connection unavailable",
+        connectorId: connection?.connector_id ?? null,
+        jobType: job.job_type,
+        status: job.status,
+        request: job.request,
+        resultSummary: job.result_summary,
+        errorMessage: job.error_message,
+        createdAt: job.created_at,
+        startedAt: job.started_at,
+        completedAt: job.completed_at,
+        attemptCount: job.attempt_count,
+        maxAttempts: job.max_attempts,
+        availableAt: job.available_at,
+        lockedAt: job.locked_at,
+        lockedBy: job.locked_by,
+        heartbeatAt: job.heartbeat_at
+      };
+    });
+
+    return NextResponse.json({ jobs, limit: 100 });
+  } catch (error) {
+    console.error("discovery_jobs_read_request_failed", {
+      message: error instanceof Error ? error.message : "Unknown request failure"
+    });
+    return NextResponse.json({ error: "Supabase configuration unavailable." }, { status: 503 });
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
