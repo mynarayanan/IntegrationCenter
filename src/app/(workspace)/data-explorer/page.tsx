@@ -1,28 +1,117 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Database, FileSpreadsheet, Search, UploadCloud, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Database, FileSpreadsheet, Search, UploadCloud, AlertTriangle, CheckCircle2, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { createSupabaseBrowserClient, isSupabaseBrowserConfigured } from "@/lib/supabase/client";
 import { profileCsv, type CsvProfile } from "@/lib/discovery/profile-csv";
 
-const demoObjects = [
-  { source: "Snowflake / FINANCE_WH", name: "FACT_GL_ACTUALS", type: "TABLE", rows: "2.4M", tags: ["Actuals", "Account", "Entity"], readiness: "High", note: "General ledger actuals at entity-account-period grain." },
-  { source: "Oracle Cloud EPM / FCCS", name: "FCCS_MOVEMENT_EXPORT", type: "EXPORT", rows: "84K", tags: ["Consolidation", "Movement", "Period"], readiness: "High", note: "Movement dimension and closing balance export." },
-  { source: "Anaplan / Corporate Planning", name: "Revenue Forecast", type: "MODULE VIEW", rows: "18K", tags: ["Forecast", "Revenue", "Product"], readiness: "Medium", note: "Revenue forecast by product, region and month." },
-  { source: "IBM Planning Analytics / Finance", name: "OPEX_PLAN", type: "CUBE VIEW", rows: "36K", tags: ["Budget", "OPEX", "Cost Centre"], readiness: "Medium", note: "Operating expense plan by cost centre and account." },
-  { source: "Excel / Uploaded file", name: "Workforce_Plan.csv", type: "FILE", rows: "1,250", tags: ["Workforce", "Headcount", "Cost"], readiness: "Review", note: "Illustrative workforce planning extract." }
-];
+type Tenant = { id: string; name: string };
+type DiscoveredObject = {
+  id: string;
+  tenantName: string;
+  connectionName: string;
+  connectorId: string | null;
+  sourceObjectKey: string;
+  objectName: string;
+  qualifiedName: string | null;
+  objectType: string;
+  description: string | null;
+  schemaDefinition: Array<Record<string, unknown>> | Record<string, unknown>;
+  estimatedRowCount: number | null;
+  discoveryStatus: string;
+  fpnaTags: string[];
+  discoveredAt: string;
+};
+
+function displayRows(value: number | null) {
+  if (value === null || value === undefined) return "Row count not provided";
+  return Number(value).toLocaleString() + " rows";
+}
+
+function schemaColumns(value: DiscoveredObject["schemaDefinition"]) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === "object") {
+    const columns = (value as Record<string, unknown>).columns;
+    if (Array.isArray(columns)) return columns as Array<Record<string, unknown>>;
+  }
+  return [];
+}
 
 export default function DataExplorerPage() {
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenantId, setTenantId] = useState("");
+  const [objects, setObjects] = useState<DiscoveredObject[]>([]);
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("All sources");
   const [fileName, setFileName] = useState("");
   const [profile, setProfile] = useState<CsvProfile | null>(null);
   const [error, setError] = useState("");
-  const filtered = useMemo(() => demoObjects.filter((item) =>
-    (source === "All sources" || item.source.toLowerCase().includes(source.toLowerCase())) &&
-    (item.name.toLowerCase().includes(search.toLowerCase()) || item.source.toLowerCase().includes(search.toLowerCase()) || item.tags.join(" ").toLowerCase().includes(search.toLowerCase()))
-  ), [search, source]);
+  const [objectsError, setObjectsError] = useState("");
+  const [loadingObjects, setLoadingObjects] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [expandedObject, setExpandedObject] = useState<string | null>(null);
+
+  const loadObjects = useCallback(async (tenant: string, quiet = false) => {
+    if (!tenant) return;
+    if (quiet) setRefreshing(true);
+    else setLoadingObjects(true);
+    setObjectsError("");
+    try {
+      const response = await fetch("/api/discovery/objects?tenantId=" + encodeURIComponent(tenant), { cache: "no-store" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not load discovered objects.");
+      setObjects(body.objects ?? []);
+    } catch (caught) {
+      setObjectsError(caught instanceof Error ? caught.message : "Could not load discovered objects.");
+    } finally {
+      setLoadingObjects(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseBrowserConfigured()) {
+      setObjectsError("Supabase must be configured to view live discovered objects.");
+      return;
+    }
+    let active = true;
+    async function loadTenants() {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) throw new Error("Sign in to view discovered objects.");
+        const { data, error: membershipError } = await supabase
+          .from("tenant_members")
+          .select("tenant_id, tenants(id,name)")
+          .eq("user_id", user.id);
+        if (membershipError) throw new Error("Could not load workspace memberships.");
+        const available = (data ?? []).flatMap((row) => {
+          const tenant = Array.isArray(row.tenants) ? row.tenants[0] : row.tenants;
+          return tenant ? [{ id: tenant.id as string, name: tenant.name as string }] : [];
+        });
+        if (!active) return;
+        setTenants(available);
+        if (available.length) {
+          setTenantId(available[0].id);
+          await loadObjects(available[0].id);
+        }
+      } catch (caught) {
+        if (active) setObjectsError(caught instanceof Error ? caught.message : "Could not load workspace context.");
+      }
+    }
+    void loadTenants();
+    return () => { active = false; };
+  }, [loadObjects]);
+
+  const filtered = useMemo(() => objects.filter((item) =>
+    (source === "All sources" || (item.connectorId ?? "").toLowerCase().includes(source.toLowerCase()) ||
+      item.connectionName.toLowerCase().includes(source.toLowerCase())) &&
+    (item.objectName.toLowerCase().includes(search.toLowerCase()) ||
+      (item.qualifiedName ?? "").toLowerCase().includes(search.toLowerCase()) ||
+      item.connectionName.toLowerCase().includes(search.toLowerCase()) ||
+      item.fpnaTags.join(" ").toLowerCase().includes(search.toLowerCase()))
+  ), [objects, search, source]);
 
   async function handleFile(file?: File) {
     setError(""); setProfile(null); setFileName("");
@@ -36,23 +125,63 @@ export default function DataExplorerPage() {
   }
 
   return <>
-    <PageHeader eyebrow="DISCOVERY & PROFILING" title="Data Object Explorer" description="Inspect source objects, assess FP&A relevance and profile uploaded CSV extracts." />
-    <section className="discovery-notice"><AlertTriangle size={17}/><span><strong>Demo catalogue:</strong> connected-source examples below are illustrative. Live discovery jobs are queued for a trusted integration worker and are not executed by this web application.</span></section>
+    <PageHeader eyebrow="DISCOVERY & PROFILING" title="Data Object Explorer" description="Inspect objects discovered by the trusted worker, assess their metadata and profile uploaded CSV extracts." />
+
     <section className="panel discovery-toolbar">
-      <div className="discovery-search"><Search size={16}/><input aria-label="Search objects" placeholder="Search object, source or FP&A tag" value={search} onChange={(e) => setSearch(e.target.value)}/></div>
+      <div className="discovery-search"><Search size={16}/><input aria-label="Search objects" placeholder="Search object, connection or FP&A tag" value={search} onChange={(e) => setSearch(e.target.value)}/></div>
       <select aria-label="Filter by source" value={source} onChange={(e) => setSource(e.target.value)}>
-        {["All sources","Snowflake","Oracle","Anaplan","IBM","Excel"].map((s) => <option key={s}>{s}</option>)}
+        {["All sources","excel-csv","rest-api","snowflake","oracle-cloud-epm","anaplan","ibm-tm1","board"].map((s) => <option key={s}>{s}</option>)}
       </select>
+      {tenants.length > 1 && <select aria-label="Select workspace" value={tenantId} onChange={(e) => {
+        setTenantId(e.target.value);
+        void loadObjects(e.target.value);
+      }}>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}</select>}
+      <button type="button" className="secondary-button" onClick={() => void loadObjects(tenantId, true)} disabled={!tenantId || refreshing}>
+        <RefreshCw size={14} className={refreshing ? "spin" : ""}/> Refresh
+      </button>
     </section>
+
+    {objectsError && <section className="panel discovery-error" role="alert">{objectsError}</section>}
+
+    <section className="discovery-live-summary">
+      <div><span className="eyebrow">LIVE DISCOVERY RESULTS</span><strong>{tenants.find((tenant) => tenant.id === tenantId)?.name ?? "Workspace"}</strong></div>
+      <span>{loadingObjects ? "Loading…" : filtered.length + " of " + objects.length + " discovered objects"}</span>
+    </section>
+
     <section className="discovery-grid">
-      {filtered.map((item) => <article className="panel discovery-card" key={item.name}>
-        <div className="discovery-card-top"><span className="discovery-object-icon"><Database size={18}/></span><span className={`readiness-pill readiness-${item.readiness.toLowerCase()}`}>{item.readiness} readiness</span></div>
-        <div className="eyebrow">{item.source}</div><h2>{item.name}</h2><p>{item.note}</p>
-        <div className="discovery-meta"><span>{item.type}</span><strong>{item.rows} rows</strong></div>
-        <div className="tag-list">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
-      </article>)}
-      {filtered.length === 0 && <div className="panel empty-state">No matching objects. Adjust the search or source filter.</div>}
+      {loadingObjects && objects.length === 0 && <div className="panel empty-state">Loading discovered objects…</div>}
+      {!loadingObjects && filtered.map((item) => {
+        const columns = schemaColumns(item.schemaDefinition);
+        const expanded = expandedObject === item.id;
+        return <article className="panel discovery-card" key={item.id}>
+          <div className="discovery-card-top"><span className="discovery-object-icon"><Database size={18}/></span><span className={"readiness-pill readiness-" + item.discoveryStatus}>{item.discoveryStatus}</span></div>
+          <div className="eyebrow">{item.connectionName} · {item.connectorId ?? "source"}</div>
+          <h2>{item.objectName}</h2>
+          {item.qualifiedName && <p className="discovery-qualified-name">{item.qualifiedName}</p>}
+          <p>{item.description || "No description supplied by the source connector."}</p>
+          <div className="discovery-meta"><span>{item.objectType}</span><strong>{displayRows(item.estimatedRowCount)}</strong></div>
+          <div className="tag-list">{item.fpnaTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+          <button type="button" className="discovery-expand-button" onClick={() => setExpandedObject(expanded ? null : item.id)}>
+            {expanded ? <ChevronUp size={14}/> : <ChevronDown size={14}/>} {expanded ? "Hide metadata" : "Inspect metadata"} · {columns.length} columns
+          </button>
+          {expanded && <div className="discovery-schema">
+            {columns.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Column</th><th>Type</th><th>Nullable / details</th></tr></thead><tbody>
+              {columns.map((column, index) => <tr key={String(column.name ?? column.column_name ?? index)}>
+                <td>{String(column.name ?? column.column_name ?? "Unnamed")}</td>
+                <td>{String(column.type ?? column.data_type ?? "Unknown")}</td>
+                <td>{String(column.nullable ?? column.is_nullable ?? "—")}</td>
+              </tr>)}
+            </tbody></table></div> : <p className="muted">The connector did not return a column-level schema for this object.</p>}
+            <p className="muted discovery-object-timestamp">Discovered {new Date(item.discoveredAt).toLocaleString()} · Source key: {item.sourceObjectKey}</p>
+          </div>}
+        </article>;
+      })}
+      {!loadingObjects && !objectsError && filtered.length === 0 && <div className="panel empty-state">
+        <h2>{objects.length === 0 ? "No live objects discovered yet" : "No matching objects"}</h2>
+        <p>{objects.length === 0 ? "Run metadata discovery from an active connection. Completed worker results will appear here." : "Adjust the search or source filter."}</p>
+      </div>}
     </section>
+
     <section className="panel csv-profiler">
       <div className="panel-heading"><div><span className="eyebrow">LOCAL FILE PROFILING</span><h2>Profile a CSV extract</h2><p className="muted">The file is processed in your browser; its contents are not uploaded to the server.</p></div><FileSpreadsheet size={25}/></div>
       <label className="upload-zone"><UploadCloud size={22}/><strong>Choose a CSV file</strong><span>Maximum 10 MB · 100,000 rows · 250 columns</span><input type="file" accept=".csv,text/csv" onChange={(e) => void handleFile(e.target.files?.[0])}/></label>
