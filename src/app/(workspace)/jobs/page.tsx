@@ -125,6 +125,8 @@ export default function JobsPage() {
     return () => window.clearInterval(timer);
   }, [tenantId, autoRefresh, loadJobs]);
 
+  const selectedTenant = tenants.find((tenant) => tenant.id === tenantId);
+
   const counts = useMemo(() => ({
     queued: jobs.filter((job) => job.status === "queued").length,
     running: jobs.filter((job) => job.status === "running").length,
@@ -140,15 +142,19 @@ export default function JobsPage() {
       <h2>Live monitoring unavailable</h2><p className="muted">Configure Supabase and sign in to load tenant execution history.</p>
     </section>}
 
-    {tenants.length > 1 && <section className="panel discovery-toolbar">
-      <label className="job-tenant-select">Workspace
+    {tenantId && <section className="panel job-workspace-context" aria-label="Selected workspace">
+      <div className="job-workspace-identity">
+        <span className="eyebrow">CURRENT WORKSPACE</span>
+        <strong>{selectedTenant?.name ?? "Loading workspace…"}</strong>
+      </div>
+      {tenants.length > 1 && <label className="job-tenant-select">Switch workspace
         <select value={tenantId} onChange={(event) => {
           setTenantId(event.target.value);
           void loadJobs(event.target.value);
         }}>
           {tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}
         </select>
-      </label>
+      </label>}
     </section>}
 
     <section className="job-monitor-toolbar">
