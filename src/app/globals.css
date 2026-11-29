@@ -116,3 +116,13 @@
 .readiness-profiled{background:#edf3ff;color:#315fa9}
 .readiness-error{background:#fff0f0;color:#a63f3f}
 @media(max-width:720px){.discovery-live-summary{align-items:flex-start;flex-direction:column}}
+
+
+/* Data Object Explorer toolbar alignment and active refresh state */
+.discovery-toolbar{gap:12px}
+.discovery-toolbar .discovery-search{flex:1 1 auto;min-width:220px}
+.discovery-toolbar select{flex:0 0 180px}
+.discovery-toolbar .secondary-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;width:auto;min-width:92px;margin:0;padding:9px 13px;border:1px solid #dfe5ee;border-radius:7px;background:#fff;color:#536178;font-size:10px;font-weight:600;cursor:pointer;white-space:nowrap}
+.discovery-toolbar .secondary-button:hover:not(:disabled){background:#f5f8fc;border-color:#cbd6e5}
+.discovery-toolbar .secondary-button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:720px){.discovery-toolbar .discovery-search{min-width:0}.discovery-toolbar select{flex:1 1 auto}.discovery-toolbar .secondary-button{width:100%}}
