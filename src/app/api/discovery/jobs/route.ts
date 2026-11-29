@@ -45,9 +45,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
 
+    const [{ data: tenant, error: tenantError }, { data: profile }] = await Promise.all([
+      supabase.from("tenants").select("name").eq("id", tenantId).maybeSingle(),
+      supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle()
+    ]);
+    if (tenantError) {
+      logSupabaseError("discovery_jobs_tenant_name_read_failed", tenantError);
+      return NextResponse.json({ error: "Could not load workspace details." }, { status: 500 });
+    }
+
     const { data, error } = await supabase
       .from("discovery_jobs")
-      .select("id,tenant_id,connector_instance_id,job_type,status,request,result_summary,error_message,created_at,started_at,completed_at,attempt_count,max_attempts,available_at,locked_at,locked_by,heartbeat_at,connector_instances(name,connector_id)")
+      .select("id,tenant_id,connector_instance_id,requested_by,job_type,status,request,result_summary,error_message,created_at,started_at,completed_at,attempt_count,max_attempts,available_at,locked_at,locked_by,heartbeat_at,connector_instances(name,connector_id)")
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false })
       .limit(100);
@@ -64,6 +73,8 @@ export async function GET(request: NextRequest) {
       return {
         id: job.id,
         tenantId: job.tenant_id,
+        tenantName: tenant?.name ?? "Workspace",
+        requestedByName: job.requested_by === user.id ? (profile?.display_name?.trim() || user.email || "Current user") : "Workspace member",
         connectionId: job.connector_instance_id,
         connectionName: connection?.name ?? "Connection unavailable",
         connectorId: connection?.connector_id ?? null,
