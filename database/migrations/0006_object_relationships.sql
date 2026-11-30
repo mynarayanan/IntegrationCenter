@@ -27,6 +27,21 @@ create table if not exists public.discovered_object_relationships (
     check (tenant_id is not null)
 );
 
+-- Composite foreign keys prevent relationships from crossing tenant boundaries,
+-- including updates performed by privileged database roles.
+create unique index if not exists uq_discovered_objects_tenant_id_id
+  on public.discovered_objects (tenant_id, id);
+
+alter table public.discovered_object_relationships
+  add constraint fk_object_relationship_source_tenant
+  foreign key (tenant_id, source_object_id)
+  references public.discovered_objects (tenant_id, id) on delete cascade;
+
+alter table public.discovered_object_relationships
+  add constraint fk_object_relationship_target_tenant
+  foreign key (tenant_id, target_object_id)
+  references public.discovered_objects (tenant_id, id) on delete cascade;
+
 create unique index if not exists uq_discovered_object_relationship
   on public.discovered_object_relationships
     (tenant_id, source_object_id, target_object_id, relationship_type);
@@ -56,14 +71,6 @@ with check (
   public.has_tenant_role(
     tenant_id,
     array['owner','admin','designer','operator']::public.tenant_role[]
-  )
-  and exists (
-    select 1 from public.discovered_objects source_object
-    join public.discovered_objects target_object
-      on target_object.id = target_object_id
-    where source_object.id = source_object_id
-      and source_object.tenant_id = discovered_object_relationships.tenant_id
-      and target_object.tenant_id = discovered_object_relationships.tenant_id
   )
   and (created_by is null or created_by = (select auth.uid()))
 );
