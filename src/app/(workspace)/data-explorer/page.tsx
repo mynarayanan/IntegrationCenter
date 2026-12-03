@@ -7,6 +7,12 @@ import { createSupabaseBrowserClient, isSupabaseBrowserConfigured } from "@/lib/
 import { profileCsv, type CsvProfile } from "@/lib/discovery/profile-csv";
 
 type Tenant = { id: string; name: string };
+type ObjectRelationship = {
+  id: string; source_object_id: string; target_object_id: string;
+  relationship_type: string; cardinality: string; status: "suggested" | "confirmed" | "rejected";
+  label: string | null; join_definition: Record<string, unknown>; evidence: Record<string, unknown>;
+  confidence: number | null;
+};
 type DiscoveredObject = {
   id: string;
   tenantName: string;
@@ -51,6 +57,14 @@ export default function DataExplorerPage() {
   const [loadingObjects, setLoadingObjects] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedObject, setExpandedObject] = useState<string | null>(null);
+  const [relationships, setRelationships] = useState<ObjectRelationship[]>([]);
+  const [relationshipError, setRelationshipError] = useState("");
+  const [relationshipBusy, setRelationshipBusy] = useState(false);
+  const [sourceObjectId, setSourceObjectId] = useState("");
+  const [targetObjectId, setTargetObjectId] = useState("");
+  const [relationshipType, setRelationshipType] = useState("mapping");
+  const [cardinality, setCardinality] = useState("many_to_one");
+  const [relationshipLabel, setRelationshipLabel] = useState("");
 
   const loadObjects = useCallback(async (tenant: string, quiet = false) => {
     if (!tenant) return;
@@ -94,7 +108,7 @@ export default function DataExplorerPage() {
         setTenants(available);
         if (available.length) {
           setTenantId(available[0].id);
-          await loadObjects(available[0].id);
+          await Promise.all([loadObjects(available[0].id), loadRelationships(available[0].id)]);
         }
       } catch (caught) {
         if (active) setObjectsError(caught instanceof Error ? caught.message : "Could not load workspace context.");
@@ -102,7 +116,7 @@ export default function DataExplorerPage() {
     }
     void loadTenants();
     return () => { active = false; };
-  }, [loadObjects]);
+  }, [loadObjects, loadRelationships]);
 
   const sourceFiltered = useMemo(() => objects.filter((item) =>
     source === "All sources" ||
@@ -116,6 +130,43 @@ export default function DataExplorerPage() {
     item.connectionName.toLowerCase().includes(search.toLowerCase()) ||
     item.fpnaTags.join(" ").toLowerCase().includes(search.toLowerCase())
   ), [sourceFiltered, search]);
+
+  async function createRelationship() {
+    if (!tenantId || !sourceObjectId || !targetObjectId || sourceObjectId === targetObjectId) return;
+    setRelationshipBusy(true); setRelationshipError("");
+    try {
+      const response = await fetch("/api/discovery/relationships", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantId, sourceObjectId, targetObjectId, relationshipType, cardinality, label: relationshipLabel })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not create relationship.");
+      setRelationshipLabel("");
+      await loadRelationships(tenantId);
+    } catch (caught) {
+      setRelationshipError(caught instanceof Error ? caught.message : "Could not create relationship.");
+    } finally { setRelationshipBusy(false); }
+  }
+
+  async function updateRelationshipStatus(relationshipId: string, status: ObjectRelationship["status"]) {
+    setRelationshipBusy(true); setRelationshipError("");
+    try {
+      const response = await fetch("/api/discovery/relationships", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantId, relationshipId, status })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not update relationship.");
+      await loadRelationships(tenantId);
+    } catch (caught) {
+      setRelationshipError(caught instanceof Error ? caught.message : "Could not update relationship.");
+    } finally { setRelationshipBusy(false); }
+  }
+
+  const objectName = (id: string) => objects.find((item) => item.id === id)?.objectName ?? "Object unavailable";
+  const relationshipObjects = objects.filter((item) =>
+    relationships.some((rel) => rel.source_object_id === item.id || rel.target_object_id === item.id)
+  );
 
   async function handleFile(file?: File) {
     setError(""); setProfile(null); setFileName("");
@@ -150,6 +201,70 @@ export default function DataExplorerPage() {
     <section className="discovery-live-summary">
       <div><span className="eyebrow">LIVE DISCOVERY RESULTS</span><strong>{tenants.find((tenant) => tenant.id === tenantId)?.name ?? "Workspace"}</strong></div>
       <span>{loadingObjects ? "Loading…" : filtered.length + " of " + sourceFiltered.length + " discovered objects"}</span>
+    </section>
+
+    <section className="panel relationship-map-panel">
+      <div className="panel-heading">
+        <div><span className="eyebrow">FP&A DATA MODEL</span><h2>Object Relationship Map</h2>
+          <p className="muted">Connect discovered objects into a reusable finance data model. Suggested links require review before they become confirmed.</p></div>
+        <Database size={24}/>
+      </div>
+      {relationshipError && <p className="discovery-error" role="alert">{relationshipError}</p>}
+      <div className="relationship-create-form">
+        <select aria-label="Source object" value={sourceObjectId} onChange={(e) => setSourceObjectId(e.target.value)}>
+          <option value="">Select source object</option>
+          {objects.map((item) => <option key={item.id} value={item.id}>{item.objectName} · {item.connectionName}</option>)}
+        </select>
+        <select aria-label="Relationship type" value={relationshipType} onChange={(e) => setRelationshipType(e.target.value)}>
+          <option value="mapping">Mapping</option><option value="fact_dimension">Fact → Dimension</option>
+          <option value="hierarchy">Hierarchy</option><option value="reference">Reference</option>
+          <option value="lookup">Lookup</option><option value="derived_from">Derived from</option><option value="other">Other</option>
+        </select>
+        <select aria-label="Target object" value={targetObjectId} onChange={(e) => setTargetObjectId(e.target.value)}>
+          <option value="">Select target object</option>
+          {objects.filter((item) => item.id !== sourceObjectId).map((item) => <option key={item.id} value={item.id}>{item.objectName} · {item.connectionName}</option>)}
+        </select>
+        <select aria-label="Relationship cardinality" value={cardinality} onChange={(e) => setCardinality(e.target.value)}>
+          <option value="many_to_one">Many to one</option><option value="one_to_many">One to many</option>
+          <option value="one_to_one">One to one</option><option value="many_to_many">Many to many</option><option value="unknown">Unknown</option>
+        </select>
+        <input aria-label="Relationship label" placeholder="Business label (optional)" value={relationshipLabel} onChange={(e) => setRelationshipLabel(e.target.value)}/>
+        <button type="button" className="primary-button" disabled={relationshipBusy || !sourceObjectId || !targetObjectId || sourceObjectId === targetObjectId} onClick={() => void createRelationship()}>Add suggested relationship</button>
+      </div>
+      <div className="relationship-map-summary">
+        <span>{relationshipObjects.length} connected objects</span><span>{relationships.length} relationships</span>
+        <span>{relationships.filter((r) => r.status === "confirmed").length} confirmed</span>
+        <span>{relationships.filter((r) => r.status === "suggested").length} suggested</span>
+      </div>
+      {relationships.length > 0 ? <div className="relationship-map-content">
+        <div className="relationship-node-list">
+          <h3>Objects in this model</h3>
+          {relationshipObjects.map((item) => <article className="relationship-node" key={item.id}>
+            <Database size={16}/><div><strong>{item.objectName}</strong><small>{item.connectionName} · {item.objectType}</small></div>
+          </article>)}
+        </div>
+        <div className="relationship-edge-list">
+          <h3>Relationships</h3>
+          {relationships.map((rel) => <article className="relationship-edge" key={rel.id}>
+            <div className="relationship-edge-title"><strong>{objectName(rel.source_object_id)}</strong><span aria-label="relates to">→</span><strong>{objectName(rel.target_object_id)}</strong></div>
+            <div className="relationship-edge-meta">
+              <span>{rel.label || rel.relationship_type.replaceAll("_", " ")}</span>
+              <span>{rel.cardinality.replaceAll("_", " ")}</span>
+              <span className={"readiness-pill readiness-" + rel.status}>{rel.status}</span>
+            </div>
+            {Object.keys(rel.join_definition ?? {}).length > 0 && <small>Join: {JSON.stringify(rel.join_definition)}</small>}
+            {rel.confidence !== null && <small>Confidence: {Math.round(rel.confidence * 100)}%</small>}
+            {rel.status !== "confirmed" && <div className="relationship-actions">
+              <button type="button" className="secondary-button" disabled={relationshipBusy} onClick={() => void updateRelationshipStatus(rel.id, "confirmed")}>Confirm</button>
+              <button type="button" className="secondary-button" disabled={relationshipBusy} onClick={() => void updateRelationshipStatus(rel.id, "rejected")}>Reject</button>
+            </div>}
+            {rel.status === "rejected" && <small>Rejected relationship — retained for audit.</small>}
+          </article>)}
+        </div>
+      </div> : <div className="relationship-empty">
+        <Database size={24}/><strong>No relationships defined yet</strong>
+        <p>Add a relationship between two discovered objects. Objects remain independent and can belong to different connections in this workspace.</p>
+      </div>}
     </section>
 
     <section className="discovery-grid">
