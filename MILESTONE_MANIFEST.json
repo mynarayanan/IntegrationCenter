@@ -70,10 +70,12 @@
     "worker/tests/test_config.py",
     "worker/inbound/sample-finance.csv",
     "database/migrations/0006_object_relationships.sql",
-    "docs/functional/m4-object-relationship-map.md"
+    "docs/functional/m4-object-relationship-map.md",
+    "src/app/api/discovery/relationships/route.ts"
   ],
   "test_execution_status": "M4 code and test definitions committed to milestone-4-trusted-worker; automated tests, Docker build, SQL migration execution and live Supabase worker execution have not yet been run.",
   "additional_scope": [
-    "M4 FP&A Object Relationship Map: tenant-scoped, reusable relationships between discovered objects, with relationship type, cardinality, lifecycle status, join definition, evidence and confidence."
+    "M4 FP&A Object Relationship Map: tenant-scoped, reusable relationships between discovered objects, with relationship type, cardinality, lifecycle status, join definition, evidence and confidence.",
+    "M4 Object Relationship Map UI and authenticated tenant-scoped GET/POST/PATCH APIs; suggested, confirmed and rejected relationship lifecycle."
   ]
 }
