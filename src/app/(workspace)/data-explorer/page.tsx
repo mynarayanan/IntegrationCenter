@@ -84,6 +84,25 @@ export default function DataExplorerPage() {
     }
   }, []);
 
+  const loadRelationships = useCallback(async (tenant: string) => {
+    if (!tenant) {
+      setRelationships([]);
+      return;
+    }
+    setRelationshipError("");
+    try {
+      const response = await fetch(
+        "/api/discovery/relationships?tenantId=" + encodeURIComponent(tenant),
+        { cache: "no-store" }
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not load object relationships.");
+      setRelationships(body.relationships ?? []);
+    } catch (caught) {
+      setRelationshipError(caught instanceof Error ? caught.message : "Could not load object relationships.");
+    }
+  }, []);
+
   useEffect(() => {
     if (!isSupabaseBrowserConfigured()) {
       setObjectsError("Supabase must be configured to view live discovered objects.");
@@ -190,8 +209,9 @@ export default function DataExplorerPage() {
       {tenants.length > 1 && <select aria-label="Select workspace" value={tenantId} onChange={(e) => {
         setTenantId(e.target.value);
         void loadObjects(e.target.value);
+        void loadRelationships(e.target.value);
       }}>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}</select>}
-      <button type="button" className="secondary-button" onClick={() => void loadObjects(tenantId, true)} disabled={!tenantId || refreshing}>
+      <button type="button" className="secondary-button" onClick={() => { void loadObjects(tenantId, true); void loadRelationships(tenantId); }} disabled={!tenantId || refreshing}>
         <RefreshCw size={14} className={refreshing ? "spin" : ""}/> Refresh
       </button>
     </section>
