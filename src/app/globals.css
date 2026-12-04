@@ -154,3 +154,41 @@
 @media (max-width: 760px) {
   .relationship-create-form,.relationship-map-content { grid-template-columns:minmax(0,1fr); }
 }
+
+
+/* Connections: clear primary action states */
+.registry-row .secondary-button {
+  width: auto;
+  min-width: 110px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #d7e2f4;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.registry-row .connection-action-ready {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  cursor: pointer;
+}
+.registry-row .connection-action-ready:hover:not(:disabled) {
+  background: #1c53bd;
+}
+.registry-row .connection-action-saved,
+.registry-row .connection-action-unavailable {
+  background: #f1f3f6;
+  border-color: #e5eaf1;
+  color: #98a2b0;
+  cursor: not-allowed;
+}
+.registry-row .secondary-button:disabled { opacity: 1; }
+.registry-row .form-stack, .registry-row .form-stack label { min-width: 0; }
+.registry-row .form-stack input { min-width: 0; }
+@media(max-width:900px) {
+  .registry-row { grid-template-columns:minmax(0,1fr) 110px; }
+  .registry-row .form-stack { grid-column:1 / -1; }
+}
