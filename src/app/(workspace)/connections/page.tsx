@@ -22,7 +22,7 @@ type Connection = {
 };
 
 const defaultConfig: Record<string, Record<string, unknown>> = {
-  "excel-csv": { sourceType: "excel_or_csv", uploadMode: "manual" },
+  "excel-csv": { sourceType: "excel_or_csv", uploadMode: "manual", filePath: "" },
   "rest-sftp": { protocol: "rest", baseUrl: "", folder: "" },
   snowflake: { account: "", warehouse: "", database: "", schema: "" },
   "oracle-cloud-epm": { baseUrl: "", environment: "" },
@@ -42,6 +42,9 @@ export default function Page() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [runningConnectionId, setRunningConnectionId] = useState<string | null>(null);
+  const [savingConfigId, setSavingConfigId] = useState<string | null>(null);
+  const [jobMessage, setJobMessage] = useState("");
 
   async function refresh(tenant: string) {
     if (!tenant) {
@@ -139,6 +142,53 @@ export default function Page() {
     }
   }
 
+  function updateCsvPath(connectionId: string, filePath: string) {
+    setConnections((current) => current.map((item) =>
+      item.id === connectionId ? { ...item, config: { ...item.config, filePath } } : item
+    ));
+  }
+
+  async function saveConnectionConfig(connection: Connection) {
+    setSavingConfigId(connection.id);
+    setError("");
+    setJobMessage("");
+    try {
+      const response = await fetch(`/api/connections/${connection.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: connection.config })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not save connection configuration.");
+      setJobMessage(`Configuration saved for ${connection.name}.`);
+      await refresh(tenantId);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not save connection configuration.");
+    } finally {
+      setSavingConfigId(null);
+    }
+  }
+
+  async function runDiscovery(connection: Connection) {
+    setRunningConnectionId(connection.id);
+    setError("");
+    setJobMessage("");
+    try {
+      const response = await fetch("/api/discovery/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantId, connectionId: connection.id, jobType: "metadata_discovery" })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not queue metadata discovery.");
+      setJobMessage(`Discovery queued for ${connection.name}. Job status: ${body.job?.status ?? "queued"}. Check Jobs & Execution Monitor for progress.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not queue metadata discovery.");
+    } finally {
+      setRunningConnectionId(null);
+    }
+  }
+
   async function changeStatus(connection: Connection, status: "draft" | "active" | "disabled") {
     setError("");
     try {
@@ -187,6 +237,7 @@ export default function Page() {
         </section>
       )}
       {error && <section className="panel" role="alert"><p>{error}</p></section>}
+      {jobMessage && <section className="panel" role="status"><p>{jobMessage}</p></section>}
 
       <section className="content-grid">
         <article className="panel">
@@ -221,6 +272,11 @@ export default function Page() {
                 placeholder="vault://finance/source-01"
               />
             </label>
+            {connectorId === "excel-csv" && <label>
+              Worker inbound CSV file path
+              <input value={String(config.filePath ?? "")} onChange={(event) => setConfig((current) => ({ ...current, filePath: event.target.value }))} placeholder="sample-finance.csv" />
+              <small className="muted">Path is relative to the trusted worker inbound directory, for example sample-finance-2.csv.</small>
+            </label>}
             <div className="info-box">
               <strong>Configuration preview</strong>
               <pre>{JSON.stringify(config, null, 2)}</pre>
@@ -247,6 +303,20 @@ export default function Page() {
                     <strong>{connection.name}</strong>
                     <small>{connection.connector_id} · Test: {connection.last_test_status || "not_tested"}</small>
                   </div>
+                  {connection.connector_id === "excel-csv" && <div className="form-stack">
+                    <label>
+                      Worker inbound CSV file path
+                      <input
+                        aria-label={`CSV file path for ${connection.name}`}
+                        value={String(connection.config?.filePath ?? "")}
+                        onChange={(event) => updateCsvPath(connection.id, event.target.value)}
+                        placeholder="sample-finance-2.csv"
+                      />
+                    </label>
+                    <button type="button" className="secondary-button" onClick={() => void saveConnectionConfig(connection)} disabled={savingConfigId === connection.id || !String(connection.config?.filePath ?? "").trim()}>
+                      {savingConfigId === connection.id ? "Saving…" : "Save file path"}
+                    </button>
+                  </div>}
                   <select
                     aria-label={`Status for ${connection.name}`}
                     value={connection.status}
@@ -256,6 +326,15 @@ export default function Page() {
                     <option value="active">Active</option>
                     <option value="disabled">Disabled</option>
                   </select>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void runDiscovery(connection)}
+                    disabled={connection.status !== "active" || runningConnectionId === connection.id || (connection.connector_id === "excel-csv" && !String(connection.config?.filePath ?? "").trim())}
+                    title={connection.status !== "active" ? "Activate this connection before running discovery." : connection.connector_id === "excel-csv" && !String(connection.config?.filePath ?? "").trim() ? "Save a worker inbound CSV file path first." : "Queue metadata discovery"}
+                  >
+                    {runningConnectionId === connection.id ? "Queueing…" : "Run Discovery"}
+                  </button>
                   <button type="button" className="danger-link" onClick={() => void deleteConnection(connection)}>Delete</button>
                 </article>
               ))}
