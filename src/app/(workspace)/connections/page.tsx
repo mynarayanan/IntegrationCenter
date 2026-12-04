@@ -45,6 +45,7 @@ export default function Page() {
   const [runningConnectionId, setRunningConnectionId] = useState<string | null>(null);
   const [savingConfigId, setSavingConfigId] = useState<string | null>(null);
   const [jobMessage, setJobMessage] = useState("");
+  const [savedCsvPaths, setSavedCsvPaths] = useState<Record<string, string>>({});
 
   async function refresh(tenant: string) {
     if (!tenant) {
@@ -57,7 +58,9 @@ export default function Page() {
       const response = await fetch(`/api/connections?tenantId=${encodeURIComponent(tenant)}`);
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not load connections.");
-      setConnections(body.connections ?? []);
+      const loadedConnections = body.connections ?? [];
+      setConnections(loadedConnections);
+      setSavedCsvPaths(Object.fromEntries(loadedConnections.map((item: Connection) => [item.id, String(item.config?.filePath ?? "")])));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load connections.");
     } finally {
@@ -313,8 +316,13 @@ export default function Page() {
                         placeholder="sample-finance-2.csv"
                       />
                     </label>
-                    <button type="button" className="secondary-button" onClick={() => void saveConnectionConfig(connection)} disabled={savingConfigId === connection.id || !String(connection.config?.filePath ?? "").trim()}>
-                      {savingConfigId === connection.id ? "Saving…" : "Save file path"}
+                    <button
+                      type="button"
+                      className={`secondary-button ${String(connection.config?.filePath ?? "") !== (savedCsvPaths[connection.id] ?? "") ? "connection-action-ready" : "connection-action-saved"}`}
+                      onClick={() => void saveConnectionConfig(connection)}
+                      disabled={savingConfigId === connection.id || !String(connection.config?.filePath ?? "").trim() || String(connection.config?.filePath ?? "") === (savedCsvPaths[connection.id] ?? "")}
+                    >
+                      {savingConfigId === connection.id ? "Saving…" : String(connection.config?.filePath ?? "") === (savedCsvPaths[connection.id] ?? "") ? "Path saved" : "Save file path"}
                     </button>
                   </div>}
                   <select
@@ -328,7 +336,7 @@ export default function Page() {
                   </select>
                   <button
                     type="button"
-                    className="secondary-button"
+                    className={`secondary-button ${connection.status === "active" && (connection.connector_id !== "excel-csv" || !!String(connection.config?.filePath ?? "").trim()) ? "connection-action-ready" : "connection-action-unavailable"}`}
                     onClick={() => void runDiscovery(connection)}
                     disabled={connection.status !== "active" || runningConnectionId === connection.id || (connection.connector_id === "excel-csv" && !String(connection.config?.filePath ?? "").trim())}
                     title={connection.status !== "active" ? "Activate this connection before running discovery." : connection.connector_id === "excel-csv" && !String(connection.config?.filePath ?? "").trim() ? "Save a worker inbound CSV file path first." : "Queue metadata discovery"}
