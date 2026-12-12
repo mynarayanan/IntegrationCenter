@@ -307,7 +307,7 @@ export default function DataExplorerPage() {
             {columns.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Column</th><th>Type</th><th>Nullable / details</th></tr></thead><tbody>
               {columns.map((column, index) => <tr key={String(column.name ?? column.column_name ?? index)}>
                 <td>{String(column.name ?? column.column_name ?? "Unnamed")}</td>
-                <td>{String(column.type ?? column.data_type ?? "Unknown")}</td>
+                <td>{String(column.type ?? column.data_type ?? column.dataType ?? "Unknown")}</td>
                 <td>{String(column.nullable ?? column.is_nullable ?? "—")}</td>
               </tr>)}
             </tbody></table></div> : <p className="muted">The connector did not return a column-level schema for this object.</p>}
