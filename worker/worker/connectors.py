@@ -36,12 +36,30 @@ def _infer_type(values: list[Any]) -> str:
         return "string"
 
 
-def _schema(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _schema(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     keys = list(dict.fromkeys(k for row in rows for k in row.keys()))
-    return [
-        {"name": key, "dataType": _infer_type([row.get(key) for row in rows])}
-        for key in keys
-    ]
+    row_count = len(rows)
+    columns: list[dict[str, Any]] = []
+
+    for key in keys:
+        raw_values = [row.get(key) for row in rows]
+        values = [str(value).strip() if value is not None else "" for value in raw_values]
+        populated = [value for value in values if value != ""]
+        distinct_values = list(dict.fromkeys(populated))
+        null_count = row_count - len(populated)
+        distinct_count = len(distinct_values)
+
+        columns.append({
+            "name": key,
+            "dataType": _infer_type(populated),
+            "nullCount": null_count,
+            "nullPercent": round((null_count / row_count) * 100, 2) if row_count else 0,
+            "distinctCount": distinct_count,
+            "candidateKey": bool(row_count and null_count == 0 and distinct_count == row_count),
+            "sampleValues": distinct_values[:5],
+        })
+
+    return columns
 
 
 def discover_csv(config: dict[str, Any], csv_root: str) -> list[dict[str, Any]]:
