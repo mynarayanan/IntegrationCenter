@@ -308,7 +308,11 @@ export default function DataExplorerPage() {
               {columns.map((column, index) => <tr key={String(column.name ?? column.column_name ?? index)}>
                 <td>{String(column.name ?? column.column_name ?? "Unnamed")}</td>
                 <td>{String(column.type ?? column.data_type ?? column.dataType ?? "Unknown")}</td>
-                <td>{String(column.nullable ?? column.is_nullable ?? "—")}</td>
+                <td>
+                  {column.nullCount !== undefined
+                    ? `${String(column.nullCount)} null · ${String(column.nullPercent ?? 0)}% · ${String(column.distinctCount ?? 0)} distinct${column.candidateKey === true ? " · Candidate key" : ""}`
+                    : String(column.nullable ?? column.is_nullable ?? "Not profiled")}
+                </td>
               </tr>)}
             </tbody></table></div> : <p className="muted">The connector did not return a column-level schema for this object.</p>}
             <p className="muted discovery-object-timestamp">Discovered {new Date(item.discoveredAt).toLocaleString()} · Source key: {item.sourceObjectKey}</p>
